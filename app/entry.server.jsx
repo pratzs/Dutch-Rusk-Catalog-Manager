@@ -10,6 +10,7 @@ import { startConsentSweepTimer } from "./lib/consent-default.server";
 import { startBrevoSyncTimer } from "./lib/brevo-sync.server";
 import { startOstendoPaidSyncTimer } from "./lib/ostendo-paid-sync.server";
 import { startImageCheckTimer } from "./lib/image-check.server";
+import { startDashboardWarmTimer } from "./lib/dashboard-warm.server";
 
 // Watch the B2B pricing pair (cart transform + wholesale discount) and put it
 // back if either half drops. Started here so it runs once per server process.
@@ -31,6 +32,9 @@ startOstendoPaidSyncTimer();
 
 // Monday email listing live products with no image or not 500x500 white PNG. See lib/image-check.server.js.
 startImageCheckTimer();
+
+// Call the Worthy Digital Dashboard's warm-up every 5 min so its figures stay cached. See lib/dashboard-warm.server.js.
+startDashboardWarmTimer();
 
 export const streamTimeout = 5000;
 
