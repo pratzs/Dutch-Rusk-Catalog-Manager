@@ -20,7 +20,9 @@ const sameKey = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(St
    (27 Nov 2026, "make sure things are highly secured"). */
 const slim = (path, j) => {
   if (path.startsWith("/smtp/statistics/events")) {
-    return { events: (j.events || []).map((e) => ({ event: e.event, date: e.date, messageId: e.messageId, templateId: e.templateId })) };
+    return { events: (j.events || []).map((e) => ({ event: e.event, date: e.date, messageId: e.messageId, templateId: e.templateId,
+      // why a send failed, with any email address taken out
+      reason: e.reason ? String(e.reason).replace(/[^\s@<>]+@[^\s@<>]+/g, '[address]').slice(0, 200) : undefined })) };
   }
   if (path.startsWith("/emailCampaigns")) {
     const one = (c) => ({ id: c.id, name: c.name, subject: c.subject, status: c.status, sentDate: c.sentDate, scheduledAt: c.scheduledAt,
