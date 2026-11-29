@@ -44,11 +44,14 @@ const steps = (items) => `<table role="presentation" cellpadding="0" cellspacing
 const code = (t) => `<span style="font-family:Consolas,Menlo,monospace;font-size:12.5px;background:${C.card};border:1px solid ${C.line};border-radius:8px;padding:2px 8px;color:${C.ink};word-break:break-all">${esc(t)}</span>`;
 const sub = (t) => `<div style="font-family:${FONT};font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:${C.orangeInk};margin:14px 0 8px">${t}</div>`;
 
-function build({ name, inviter, kind, setLink, dashboard, connector }) {
+/* A short list as chips, e.g. the menus they see or what they can ask about */
+const chips = (items) => `<div style="margin:4px 0 8px">${items.map((t) => `<span style="display:inline-block;margin:0 6px 6px 0;font-family:${FONT};font-size:12.5px;color:${C.ink};background:${C.card};border:1px solid ${C.line};border-radius:999px;padding:4px 11px">${esc(t)}</span>`).join("")}</div>`;
+
+function build({ name, inviter, kind, setLink, dashboard, connector, areas = [] }) {
   const first = esc(String(name || "").split(/\s+/)[0] || "there");
   const by = inviter ? esc(inviter) : "Worthy";
   const mcpUrl = connector?.rep ? `${SITE}/api/rep-mcp` : `${SITE}/api/mcp`;
-  const what = [dashboard && "the Worthy Digital Dashboard", connector && "Worthy Reports in your own Claude or ChatGPT"].filter(Boolean).join(" and ");
+  const what = [dashboard && "the Worthy Digital Dashboard", dashboard?.chat && "Ask a question", connector && "Worthy Reports in your own Claude or ChatGPT"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
   const subject = kind === "reset" ? "Reset your Worthy password" : `${inviter ? `${inviter} has` : "You have been"} given you access to ${dashboard ? "the Worthy Digital Dashboard" : "Worthy Reports"}`;
   const pre = kind === "reset" ? "Set a new password for your Worthy sign-in." : `Set your password to start using ${what}.`;
 
@@ -60,8 +63,14 @@ function build({ name, inviter, kind, setLink, dashboard, connector }) {
     rows.push(`<tr><td style="padding:30px 36px 0">${p(`Hi ${first},`)}${p(`${by} has given you access to ${esc(what)}. First, set your own password. You will use it with your work email every time you sign in${connector ? ", on the dashboard and in Claude or ChatGPT alike" : ""}.`)}
       ${button(setLink, "Set my password")}<p style="font-family:${FONT};font-size:12.5px;color:${C.mute};margin:8px 0 0">The link works once and expires in 7 days. Never share your password; nobody at Worthy will ask you for it.</p></td></tr>`);
     if (dashboard) {
-      rows.push(section("Dashboard", "Worthy Digital Dashboard", p(`Sign in at ${code(SITE.replace("https://", ""))} with your work email and your new password. You are set up for <b>${esc(dashboard.label || GROUPS[dashboard.group] || "your team")}</b>, so you see that team's menus.`)
+      rows.push(section("Dashboard", "Worthy Digital Dashboard", p(`Sign in at ${code(SITE.replace("https://", ""))} with your work email and your new password. You are set up as <b>${esc(dashboard.label || GROUPS[dashboard.group] || "your team")}</b>${dashboard.menus?.length ? ", so you see:" : "."}`)
+        + (dashboard.menus?.length ? chips(dashboard.menus) : "")
         + button(`${SITE}/login`, "Open the dashboard", true)));
+      if (dashboard.chat && areas.length) {
+        rows.push(section("Ask a question", "Ask about the figures, right in the dashboard", p("Open <b>Ask a question</b> in the dashboard menu and type in plain English. It answers from Worthy's live figures, on Worthy's AI account, and only from what you can see:")
+          + chips(areas)
+          + p(`<span style="font-size:13px;color:${C.mute}">Try: <i>"Which products sold best last month?"</i></span>`)));
+      }
     }
     if (connector) {
       rows.push(section("Connector (MCP)", "Worthy Reports in Claude or ChatGPT", p("Ask questions about Worthy's figures in your own Claude or ChatGPT account. It takes two minutes, once.")
@@ -78,7 +87,8 @@ function build({ name, inviter, kind, setLink, dashboard, connector }) {
           `Choose <b>Create</b>, name it <b>Worthy Reports</b>, paste the same URL and pick <b>OAuth</b>.`,
           `Sign in on the Worthy page with your work email and your password, then pick Worthy Reports in a new chat.`,
         ])
-        + p(`<span style="font-size:13px;color:${C.mute}">${connector.rep ? "You only ever see your own and your team's figures." : "You only ever see what your team is set up to see."} The AI use is on your own Claude or ChatGPT plan.</span>`)));
+        + (!connector.rep && areas.length ? p("It can answer about:") + chips(areas) : "")
+        + p(`<span style="font-size:13px;color:${C.mute}">${connector.rep ? "You only ever see your own and your team's figures." : "Nothing outside that list is available to it."} The AI use is on your own Claude or ChatGPT plan.</span>`)));
     }
   }
 
@@ -127,7 +137,9 @@ export async function action({ request }) {
   if (b.kind === "invite" && !b.dashboard && !b.connector) return json({ error: "nothing to invite to" }, 400);
   const msg = build({
     name: String(b.name || "").slice(0, 60), inviter: String(b.inviter || "").slice(0, 40), kind: b.kind, setLink: b.setLink,
-    dashboard: b.dashboard ? { group: String(b.dashboard.group || ""), label: String(b.dashboard.label || "").slice(0, 40) } : null,
+    dashboard: b.dashboard ? { group: String(b.dashboard.group || ""), label: String(b.dashboard.label || "").slice(0, 40), chat: b.dashboard.chat === true,
+      menus: (Array.isArray(b.dashboard.menus) ? b.dashboard.menus : []).slice(0, 14).map((x) => String(x).slice(0, 50)) } : null,
+    areas: (Array.isArray(b.areas) ? b.areas : []).slice(0, 10).map((x) => String(x).slice(0, 60)),
     connector: b.connector ? { rep: b.connector.rep === true } : null,
   });
   if (b.dryRun) return json({ ok: true, ...msg });
