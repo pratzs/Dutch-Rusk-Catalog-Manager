@@ -60,7 +60,7 @@ function build({ name, inviter, kind, setLink, dashboard, connector }) {
     rows.push(`<tr><td style="padding:30px 36px 0">${p(`Hi ${first},`)}${p(`${by} has given you access to ${esc(what)}. First, set your own password. You will use it with your work email every time you sign in${connector ? ", on the dashboard and in Claude or ChatGPT alike" : ""}.`)}
       ${button(setLink, "Set my password")}<p style="font-family:${FONT};font-size:12.5px;color:${C.mute};margin:8px 0 0">The link works once and expires in 7 days. Never share your password; nobody at Worthy will ask you for it.</p></td></tr>`);
     if (dashboard) {
-      rows.push(section("Dashboard", "Worthy Digital Dashboard", p(`Sign in at ${code(SITE.replace("https://", ""))} with your work email and your new password. You are set up for <b>${esc(GROUPS[dashboard.group] || "your team")}</b>, so you see that team's menus.`)
+      rows.push(section("Dashboard", "Worthy Digital Dashboard", p(`Sign in at ${code(SITE.replace("https://", ""))} with your work email and your new password. You are set up for <b>${esc(dashboard.label || GROUPS[dashboard.group] || "your team")}</b>, so you see that team's menus.`)
         + button(`${SITE}/login`, "Open the dashboard", true)));
     }
     if (connector) {
@@ -127,7 +127,7 @@ export async function action({ request }) {
   if (b.kind === "invite" && !b.dashboard && !b.connector) return json({ error: "nothing to invite to" }, 400);
   const msg = build({
     name: String(b.name || "").slice(0, 60), inviter: String(b.inviter || "").slice(0, 40), kind: b.kind, setLink: b.setLink,
-    dashboard: b.dashboard ? { group: String(b.dashboard.group || "") } : null,
+    dashboard: b.dashboard ? { group: String(b.dashboard.group || ""), label: String(b.dashboard.label || "").slice(0, 40) } : null,
     connector: b.connector ? { rep: b.connector.rep === true } : null,
   });
   if (b.dryRun) return json({ ok: true, ...msg });
