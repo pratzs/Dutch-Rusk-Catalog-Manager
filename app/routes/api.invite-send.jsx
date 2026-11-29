@@ -72,6 +72,10 @@ function build({ name, inviter, kind, setLink, dashboard, connector, areas = [] 
           + p(`<span style="font-size:13px;color:${C.mute}">Try: <i>"Which products sold best last month?"</i></span>`)));
       }
     }
+    if (connector?.app) {
+      rows.push(section("My Sales app", "Your team's figures on your phone", p("Open My Sales and sign in with your work email and your password. Add it to your home screen and it works like an app. You see your own and your team's sales, customers and what needs attention.")
+        + button(`${SITE}/my-sales`, "Open My Sales", true)));
+    }
     if (connector) {
       rows.push(section("Connector (MCP)", "Worthy Reports in Claude or ChatGPT", p("Ask questions about Worthy's figures in your own Claude or ChatGPT account. It takes two minutes, once.")
         + sub("In Claude")
@@ -140,7 +144,7 @@ export async function action({ request }) {
     dashboard: b.dashboard ? { group: String(b.dashboard.group || ""), label: String(b.dashboard.label || "").slice(0, 40), chat: b.dashboard.chat === true,
       menus: (Array.isArray(b.dashboard.menus) ? b.dashboard.menus : []).slice(0, 14).map((x) => String(x).slice(0, 50)) } : null,
     areas: (Array.isArray(b.areas) ? b.areas : []).slice(0, 10).map((x) => String(x).slice(0, 60)),
-    connector: b.connector ? { rep: b.connector.rep === true } : null,
+    connector: b.connector ? { rep: b.connector.rep === true, app: b.connector.app === true } : null,
   });
   if (b.dryRun) return json({ ok: true, ...msg });
 
