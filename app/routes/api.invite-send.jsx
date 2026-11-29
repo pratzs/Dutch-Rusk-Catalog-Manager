@@ -21,22 +21,28 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const SITE = "https://worthy-digital-dashboard.vercel.app";
 const LOGO = `${SITE}/logo-black.png`;
 const GROUPS = { mgmt: "Management", bdm: "Business Development & Marketing", purch: "Purchasing & Stock" };
-// Worthy brand: Gold #FDB714, Dark brown #66270F, Orange #F58220, Rust #B13924
-const C = { gold: "#FDB714", brown: "#66270F", orange: "#F58220", rust: "#B13924", ink: "#2B1A12", soft: "#7A6A60", line: "#EFE6DC", bg: "#FBF7F2" };
-const FONT = "'Neue Haas Grotesk Text Pro','Helvetica Neue',Helvetica,Arial,sans-serif";
+// The dashboard's own look (C:\wdd app/globals.css): off-white page, white rounded cards, ink text, black pill buttons,
+// the orange accent used sparingly, Oswald for the title and Outfit for text (Arial where a mail app has no web fonts).
+const C = { page: "#F5F4EF", card: "#FFFFFF", tube: "#FBFAF7", ink: "#141614", ink2: "#4A4F4B", mute: "#676D68", line: "#E9E7E1", orange: "#FF5A36", orangeInk: "#C23A1B", green: "#1D7A44", greenBg: "#E2F5E9" };
+const FONT = "Outfit,'Segoe UI',Helvetica,Arial,sans-serif";
+const DISPLAY = "Oswald,'Arial Narrow','Helvetica Neue',Arial,sans-serif";
 
 let day = "", sent = 0;
 const allowSend = () => { const d = new Date().toISOString().slice(0, 10); if (d !== day) { day = d; sent = 0; } return sent < 60; };
 
-const button = (href, label) =>
-  `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 8px"><tr><td style="background:${C.rust};border-radius:999px">
-   <a href="${esc(href)}" style="display:inline-block;padding:13px 28px;font-family:${FONT};font-size:15px;font-weight:600;color:#fff;text-decoration:none;border-radius:999px">${esc(label)}</a></td></tr></table>`;
-const section = (title, body) =>
-  `<tr><td style="padding:22px 36px 0"><div style="border:1px solid ${C.line};border-radius:14px;padding:20px 22px">
-   <div style="font-family:${FONT};font-size:16px;font-weight:700;color:${C.brown};margin:0 0 10px">${title}</div>${body}</div></td></tr>`;
-const p = (t) => `<p style="font-family:${FONT};font-size:14.5px;line-height:1.6;color:${C.ink};margin:0 0 10px">${t}</p>`;
-const steps = (items) => `<ol style="font-family:${FONT};font-size:14.5px;line-height:1.65;color:${C.ink};margin:0 0 6px;padding-left:20px">${items.map((i) => `<li style="margin:0 0 6px">${i}</li>`).join("")}</ol>`;
-const code = (t) => `<span style="font-family:Consolas,Menlo,monospace;font-size:13px;background:${C.bg};border:1px solid ${C.line};border-radius:6px;padding:2px 7px;color:${C.brown};word-break:break-all">${esc(t)}</span>`;
+const button = (href, label, light = false) =>
+  `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 4px"><tr><td style="background:${light ? C.card : C.ink};border:1px solid ${light ? C.line : C.ink};border-radius:999px">
+   <a href="${esc(href)}" style="display:inline-block;padding:12px 26px;font-family:${FONT};font-size:14.5px;font-weight:500;color:${light ? C.ink : "#fff"};text-decoration:none;border-radius:999px">${esc(label)}&nbsp;&nbsp;&rarr;</a></td></tr></table>`;
+const chip = (t) => `<span style="display:inline-block;font-family:${FONT};font-size:11.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:${C.mute};background:${C.tube};border:1px solid ${C.line};border-radius:999px;padding:3px 10px">${t}</span>`;
+const section = (label, title, body) =>
+  `<tr><td style="padding:14px 28px 0"><div style="background:${C.tube};border:1px solid ${C.line};border-radius:22px;padding:20px 22px">
+   ${chip(label)}<div style="font-family:${FONT};font-size:17px;font-weight:500;color:${C.ink};margin:12px 0 8px">${title}</div>${body}</div></td></tr>`;
+const p = (t) => `<p style="font-family:${FONT};font-size:14.5px;line-height:1.6;color:${C.ink2};margin:0 0 10px">${t}</p>`;
+const steps = (items) => `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:4px 0 6px">${items.map((i, n) => `<tr>
+  <td valign="top" width="34" style="padding:0 0 10px"><div style="width:24px;height:24px;border-radius:999px;background:${n === 0 ? C.orange : C.card};border:1px solid ${n === 0 ? C.orange : C.line};color:${n === 0 ? "#fff" : C.ink};font-family:${DISPLAY};font-size:13px;line-height:24px;text-align:center">${n + 1}</div></td>
+  <td valign="top" style="padding:2px 0 10px;font-family:${FONT};font-size:14.5px;line-height:1.55;color:${C.ink2}">${i}</td></tr>`).join("")}</table>`;
+const code = (t) => `<span style="font-family:Consolas,Menlo,monospace;font-size:12.5px;background:${C.card};border:1px solid ${C.line};border-radius:8px;padding:2px 8px;color:${C.ink};word-break:break-all">${esc(t)}</span>`;
+const sub = (t) => `<div style="font-family:${FONT};font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:${C.orangeInk};margin:14px 0 8px">${t}</div>`;
 
 function build({ name, inviter, kind, setLink, dashboard, connector }) {
   const first = esc(String(name || "").split(/\s+/)[0] || "there");
@@ -49,44 +55,48 @@ function build({ name, inviter, kind, setLink, dashboard, connector }) {
   const rows = [];
   if (kind === "reset") {
     rows.push(`<tr><td style="padding:30px 36px 0">${p(`Hi ${first},`)}${p("Someone asked to reset the password for your Worthy sign-in. Choose a new one with the button below. If it was not you, you can ignore this email and nothing changes.")}
-      ${button(setLink, "Set a new password")}<p style="font-family:${FONT};font-size:12.5px;color:${C.soft};margin:6px 0 0">The link works once and expires in 24 hours.</p></td></tr>`);
+      ${button(setLink, "Set a new password")}<p style="font-family:${FONT};font-size:12.5px;color:${C.mute};margin:8px 0 0">The link works once and expires in 24 hours.</p></td></tr>`);
   } else {
     rows.push(`<tr><td style="padding:30px 36px 0">${p(`Hi ${first},`)}${p(`${by} has given you access to ${esc(what)}. First, set your own password. You will use it with your work email every time you sign in${connector ? ", on the dashboard and in Claude or ChatGPT alike" : ""}.`)}
-      ${button(setLink, "Set my password")}<p style="font-family:${FONT};font-size:12.5px;color:${C.soft};margin:6px 0 0">The link works once and expires in 7 days. Never share your password; nobody at Worthy will ask you for it.</p></td></tr>`);
+      ${button(setLink, "Set my password")}<p style="font-family:${FONT};font-size:12.5px;color:${C.mute};margin:8px 0 0">The link works once and expires in 7 days. Never share your password; nobody at Worthy will ask you for it.</p></td></tr>`);
     if (dashboard) {
-      rows.push(section("The dashboard", p(`Sign in at ${code(SITE.replace("https://", ""))} with your work email and your new password. You are set up for <b>${esc(GROUPS[dashboard.group] || "your team")}</b>, so you see that team's menus.`)
-        + button(`${SITE}/login`, "Open the dashboard")));
+      rows.push(section("Dashboard", "Worthy Digital Dashboard", p(`Sign in at ${code(SITE.replace("https://", ""))} with your work email and your new password. You are set up for <b>${esc(GROUPS[dashboard.group] || "your team")}</b>, so you see that team's menus.`)
+        + button(`${SITE}/login`, "Open the dashboard", true)));
     }
     if (connector) {
-      rows.push(section("Worthy Reports in Claude or ChatGPT", p("Ask questions about Worthy's figures in your own Claude or ChatGPT account. It takes two minutes, once.")
-        + `<div style="font-family:${FONT};font-size:13px;font-weight:700;color:${C.orange};letter-spacing:.04em;text-transform:uppercase;margin:12px 0 6px">In Claude</div>`
+      rows.push(section("Connector (MCP)", "Worthy Reports in Claude or ChatGPT", p("Ask questions about Worthy's figures in your own Claude or ChatGPT account. It takes two minutes, once.")
+        + sub("In Claude")
         + steps([
-          `Open <a href="https://claude.ai/settings/connectors" style="color:${C.rust}">claude.ai</a>, then <b>Settings → Connectors → Add custom connector</b>.`,
+          `Open <a href="https://claude.ai/settings/connectors" style="color:${C.ink};text-decoration:underline">claude.ai</a>, then <b>Settings → Connectors → Add custom connector</b>.`,
           `Name it <b>Worthy Reports</b> and paste this URL: ${code(mcpUrl)}`,
           `Press <b>Connect</b>. A Worthy sign-in page opens: enter your work email and the password you set above.`,
           `In a new chat, turn on <b>Worthy Reports</b> from the tools menu and ask, for example, <i>"How are sales this month?"</i>`,
         ])
-        + `<div style="font-family:${FONT};font-size:13px;font-weight:700;color:${C.orange};letter-spacing:.04em;text-transform:uppercase;margin:14px 0 6px">In ChatGPT</div>`
+        + sub("In ChatGPT")
         + steps([
-          `Open <a href="https://chatgpt.com" style="color:${C.rust}">chatgpt.com</a>, then <b>Settings → Apps &amp; Connectors → Advanced</b> and turn on <b>Developer mode</b>.`,
+          `Open <a href="https://chatgpt.com" style="color:${C.ink};text-decoration:underline">chatgpt.com</a>, then <b>Settings → Apps &amp; Connectors → Advanced</b> and turn on <b>Developer mode</b>.`,
           `Choose <b>Create</b>, name it <b>Worthy Reports</b>, paste the same URL and pick <b>OAuth</b>.`,
           `Sign in on the Worthy page with your work email and your password, then pick Worthy Reports in a new chat.`,
         ])
-        + p(`<span style="font-size:13px;color:${C.soft}">${connector.rep ? "You only ever see your own and your team's figures." : "You only ever see what your team is set up to see."} The AI use is on your own Claude or ChatGPT plan.</span>`)));
+        + p(`<span style="font-size:13px;color:${C.mute}">${connector.rep ? "You only ever see your own and your team's figures." : "You only ever see what your team is set up to see."} The AI use is on your own Claude or ChatGPT plan.</span>`)));
     }
   }
 
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:${C.bg}">
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500&family=Outfit:wght@300;400;500&display=swap" rel="stylesheet"></head>
+<body style="margin:0;padding:0;background:${C.page}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(pre)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.bg};padding:28px 12px"><tr><td align="center">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="height:6px;background:${C.gold};font-size:0;line-height:0">&nbsp;</td></tr>
-  <tr><td style="padding:26px 36px 0"><img src="${LOGO}" alt="Worthy" width="120" style="display:block;width:120px;height:auto;border:0"></td></tr>
-  <tr><td style="padding:20px 36px 0"><div style="font-family:'Neue Haas Grotesk Display Pro','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:26px;line-height:1.25;color:${C.brown}">${kind === "reset" ? "Reset your password" : "Welcome to Worthy's figures"}</div></td></tr>
-  ${rows.join("\n")}
-  <tr><td style="padding:26px 36px 30px"><div style="border-top:1px solid ${C.line};padding-top:16px;font-family:${FONT};font-size:12px;line-height:1.6;color:${C.soft}">
-    Questions? Reply to this email or ask your manager.<br>Worthy · Auckland, New Zealand</div></td></tr>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page};padding:28px 12px"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
+  <tr><td style="padding:0 6px 18px"><img src="${LOGO}" alt="Worthy" width="96" style="display:block;width:96px;height:auto;border:0"></td></tr>
+  <tr><td style="background:${C.card};border:1px solid ${C.line};border-radius:26px;padding:0 0 26px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr><td style="padding:26px 28px 0">${chip(kind === "reset" ? "Password" : "Invite")}
+      <div style="font-family:${DISPLAY};font-size:34px;line-height:1.1;font-weight:500;letter-spacing:.01em;text-transform:uppercase;color:${C.ink};margin:14px 0 0">${kind === "reset" ? "Reset your password" : "Welcome to Worthy"}</div></td></tr>
+    ${rows.join("").replace(/padding:30px 36px 0/g, "padding:16px 28px 6px")}
+    </table></td></tr>
+  <tr><td style="padding:18px 10px 0;font-family:${FONT};font-size:12px;line-height:1.6;color:${C.mute};text-align:center">
+    Questions? Reply to this email or ask your manager.<br>Worthy &middot; Internal use only</td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, html };
 }
