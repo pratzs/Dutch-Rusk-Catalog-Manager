@@ -132,24 +132,45 @@ export async function readState(gql) {
 // access list and the checkout Function read is widened here, so every reader
 // agrees without each one knowing about derived lists.
 
-/** Pure. bundles with catalogIds widened by derived lists: { baseGid: [targetGid] }. */
-export function withDerivedScopes(bundles, derivedByBase) {
+/**
+ * Pure. Bundles with catalogIds widened by derived lists.
+ *   derivedByBase:  { baseGid: [targetGid] }
+ *   overridesByTarget: { targetGid: Set(variantGid) }  the target's own prices
+ *
+ * A deal reaches a derived list only if it touches NONE of that list's own
+ * prices. An agreed price always wins: on 1 Dec 2026 the Dragon 2kg deal (paid
+ * units at retail less 10%, one free) came to $15.00 a unit against
+ * FreshChoice's agreed $13.48, so passing it on would have charged them more.
+ */
+export function withDerivedScopes(bundles, derivedByBase, overridesByTarget = {}) {
   if (!derivedByBase || !Object.keys(derivedByBase).length) return bundles;
   return bundles.map((b) => {
     if (!Array.isArray(b?.catalogIds) || !b.catalogIds.length) return b; // unrestricted already
     const ids = [...b.catalogIds];
-    for (const id of b.catalogIds) for (const t of derivedByBase[id] ?? []) if (!ids.includes(t)) ids.push(t);
+    for (const id of b.catalogIds) {
+      for (const t of derivedByBase[id] ?? []) {
+        if (ids.includes(t)) continue;
+        const own = overridesByTarget[t];
+        if (own && (b.variantIds ?? []).some((v) => own.has(v))) continue;
+        ids.push(t);
+      }
+    }
     return ids.length === b.catalogIds.length ? b : { ...b, catalogIds: ids };
   });
 }
 
-/** { baseGid: [targetGid] } for every enabled derived list. Throws if the database cannot be read. */
+/** { scopes: { baseGid: [targetGid] }, overrides: { targetGid: Set } } for enabled derived lists. Throws if unreadable. */
 export async function loadDerivedScopes() {
   const { default: prisma } = await import("../db.server.js");
   const rows = await prisma.derivedPriceList.findMany({ where: { enabled: true } });
-  const out = {};
-  for (const r of rows) (out[r.basePriceListId] ??= []).push(r.targetPriceListId);
-  return out;
+  const scopes = {};
+  const overrides = {};
+  for (const r of rows) {
+    (scopes[r.basePriceListId] ??= []).push(r.targetPriceListId);
+    const ov = await prisma.priceListOverride.findMany({ where: { targetPriceListId: r.targetPriceListId }, select: { variantGid: true } });
+    overrides[r.targetPriceListId] = new Set(ov.map((o) => o.variantGid));
+  }
+  return { scopes, overrides };
 }
 
 async function derivedOrNull(log = console.log) {
@@ -165,8 +186,8 @@ async function derivedOrNull(log = console.log) {
 export async function writeBundles(gql, shopId, master, { now = new Date(), derived } = {}) {
   const ym = nzMonth(now);
   // A failed read widens nothing; the hourly reconcile puts it right.
-  const scopes = derived === undefined ? (await derivedOrNull()) ?? {} : derived;
-  const active = withDerivedScopes(master.filter((b) => isActiveIn(b, ym)), scopes);
+  const d = derived === undefined ? (await derivedOrNull()) ?? { scopes: {}, overrides: {} } : derived;
+  const active = withDerivedScopes(master.filter((b) => isActiveIn(b, ym)), d.scopes, d.overrides);
   const metafields = [
     { ownerId: shopId, namespace: NS, key: MASTER_KEY, type: "json", value: JSON.stringify(master) },
     { ownerId: shopId, namespace: NS, key: ACTIVE_KEY, type: "json", value: JSON.stringify(active) },
@@ -205,7 +226,7 @@ export async function reconcileBogo(gql, { now = new Date(), log = console.log }
     // every deal and the next good hour would add it back. Change nothing.
     return { changed: false, month: ym, skipped: "derived price lists unreadable" };
   }
-  const desired = withDerivedScopes(state.master.filter((b) => isActiveIn(b, ym)), derived);
+  const desired = withDerivedScopes(state.master.filter((b) => isActiveIn(b, ym)), derived.scopes, derived.overrides);
 
   let fnCurrent = null;
   const discountId = await findPricingDiscountId(gql);

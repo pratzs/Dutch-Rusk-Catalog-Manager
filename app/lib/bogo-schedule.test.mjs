@@ -74,3 +74,11 @@ test("no derived lists means no change", () => {
   const list = [{ id: "d", catalogIds: [GEN] }];
   assert.equal(withDerivedScopes(list, {}), list);
 });
+
+test("a deal touching any FreshChoice price does not reach FreshChoice (agreed price wins)", () => {
+  const dragon = { id: "dragon-2kg-5-1", catalogIds: [GEN], variantIds: ["v1", "v2"] };
+  const bundaberg = { id: "bundaberg-6-1", catalogIds: [GEN], variantIds: ["v3"] };
+  const out = withDerivedScopes([dragon, bundaberg], { [GEN]: [FC] }, { [FC]: new Set(["v2"]) });
+  assert.equal(out[0], dragon);
+  assert.deepEqual(out[1].catalogIds, [GEN, FC]);
+});
