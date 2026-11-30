@@ -213,6 +213,53 @@ variant has `availableForSale`, the same test as the storefront badge. The
 the Deals collection too, because stock moves faster than every 48 hours. Add a
 handle to the list to extend it to another collection.
 
+## 2b. Derived price lists (`derived-price-lists`)
+
+**FreshChoice Headoffice = General Catalog + the prices agreed with FreshChoice.**
+The rule from the business (1 Dec 2026): whatever is set on FreshChoice
+Headoffice is the price communicated to the stores; everything else is the
+General price.
+
+Why it is a job and not two catalogs: the stores used to sit on both General and
+FreshChoice Headoffice. Shopify copes with that, but the pricing Functions read
+ONE price list per company, and FreshChoice Headoffice only held its ~140 own
+prices. Every General-priced line therefore had no "B2B Wholesale Price" row.
+
+How it works (`app/lib/derived-price-lists.server.js`, run hourly by the
+maintenance call in `api.catalog-reprice.jsx`):
+
+- Every General price is copied into FreshChoice Headoffice, compare-at
+  included. Volume breaks follow General too.
+- A variant with an **override** keeps its own price and is never written.
+  Overrides are recorded in the `PriceListOverride` table.
+- **People keep editing FreshChoice prices in the Shopify admin**, on the
+  FreshChoice Headoffice price list. A price there that matches neither General
+  nor what the job last copied is adopted as a new override, not overwritten.
+  Deleting an override row hands that product back to the General price.
+- Changing a price on **General** reaches FreshChoice within the hour, except
+  on products FreshChoice has its own price for.
+- Compare-at only differences are left to the repricer.
+- Safety stops: it writes nothing if General reads back with under half the
+  rows it had last time, or if more than 10 overrides vanish at once. It emails
+  a pricing alert once per new problem.
+
+Set-up and checks: `POST /api/derived-price-lists` with `x-cron-secret`,
+actions `status`, `register`, `dry-run`, `apply`, `run` (see the route file).
+Applied 1 Dec 2026: 140 overrides kept, 2,676 General prices copied, list now
+2,816 rows. The list as it was beforehand is in the backups folder
+(`freshchoice-headoffice-pricelist-before-2026-12-01.json`).
+
+**Function cost** (measured with function-runner on worst-case carts, longest
+live strings, every saving different): with a FreshChoice entry on every line
+the peak is 9.96M of the 11M limit; General buyers +0.05M at most. Re-measure
+before adding another derived list (docs/B2B-PRICING.md).
+
+Still to do at 1 Dec: the stores are on BOTH catalogs. Once the rebuilt pricing
+is checked, take General off the FreshChoice locations so each store has one
+catalog and Shopify charges the agreed price too. Check before that step:
+whether General hides any variants (pack sizes) that FreshChoice Headoffice
+shows, and the Deals menu for those stores.
+
 ## 3. Backups
 
 Before any bulk change, snapshot every price list (fixed prices, compare-at,
