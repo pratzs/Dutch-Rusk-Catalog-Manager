@@ -29,6 +29,7 @@ export const BRANDS = {
     ddPdf: "wp-dd.pdf",
     phone: "+64 9 580 4110",
     accent: "#2156C3",
+    idRequired: true, // photo ID upload (app/lib/trade-id.server.js); false makes it optional
   },
   "dutch-rusk": {
     label: "Dutch Rusk",
@@ -41,6 +42,7 @@ export const BRANDS = {
     ddPdf: "dr-dd.pdf",
     phone: "03 547 7809",
     accent: "#181344",
+    idRequired: true,
   },
 };
 

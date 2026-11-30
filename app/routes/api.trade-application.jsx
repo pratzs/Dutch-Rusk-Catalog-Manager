@@ -11,11 +11,18 @@
 // both PDFs to the brand's team address, and sends the applicant a copy.
 // Nothing is saved: bank details exist only in the emailed PDFs.
 //
+// Photo ID: the applicant uploads a driver licence, passport or national ID
+// card (app/lib/trade-id.server.js). It is checked by content, redrawn as plain
+// pictures in a new PDF, and attached to the TEAM email only. The original
+// file goes nowhere, nothing about it is logged, and it never reaches the
+// applicant's copy or the dashboard tracker.
+//
 // The storefront posts with content-type text/plain so the browser sends no
 // CORS preflight; OPTIONS is answered anyway for clients that do.
 
 import { createHash } from "node:crypto";
 import { BRANDS, validateApplication, buildApplicationPdfs, summaryRows } from "../lib/trade-forms.server.js";
+import { checkIdUpload, buildIdPdf, IdRejected } from "../lib/trade-id.server.js";
 
 // The Worthy dashboard's trade sign-up tracker (Command Center) is told about each application as it is sent: names,
 // registration and GST numbers, emails and phones to match it to the account staff create, and a one-way fingerprint
@@ -30,7 +37,11 @@ async function tellTracker(rec) {
 }
 
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
-const MAX_BODY = 1_800_000; // four signature images plus the answers
+// Four signature images, the answers and up to 12 MB of ID files sent as base64
+// (the form shrinks photos in the browser first, so most are far smaller).
+// Render passes large bodies through untouched (a 15 MB test reached this code),
+// so this is the only limit.
+const MAX_BODY = 18_500_000;
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_WINDOW = 5;
 const hits = new Map(); // ip -> [timestamps]; resets when the server restarts
@@ -114,6 +125,7 @@ export const action = async ({ request }) => {
   const [brandKey, brand] = match;
 
   try {
+    if (Number(request.headers.get("content-length") || 0) > MAX_BODY) return reply({ ok: false, error: "too_large" }, 413, origin);
     const raw = await request.text();
     if (raw.length > MAX_BODY) return reply({ ok: false, error: "too_large" }, 413, origin);
     let input;
@@ -123,7 +135,13 @@ export const action = async ({ request }) => {
     if (typeof input?.website === "string" && input.website.trim()) return reply({ ok: true }, 200, origin);
 
     const { ok, errors, data } = validateApplication(input, brandKey);
-    if (!ok) return reply({ ok: false, errors }, 422, origin);
+    // The ID gets quick checks here (type, size, real file type); the slower
+    // redrawing waits until after the rate limit.
+    // A page loaded before the ID step went live sends no idDocument at all; let
+    // those through so nobody mid-application is stuck during a release.
+    const id = checkIdUpload(input?.idDocument, brand.idRequired && input?.idDocument !== undefined);
+    input = null; // let the raw upload go as soon as possible
+    if (!ok || Object.keys(id.errors).length) return reply({ ok: false, errors: { ...errors, ...id.errors } }, 422, origin);
 
     const ip = (request.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
     if (tooMany(ip)) return reply({ ok: false, error: "rate_limited" }, 429, origin);
@@ -131,14 +149,34 @@ export const action = async ({ request }) => {
     const { files, date } = await buildApplicationPdfs(brandKey, data);
     const rows = summaryRows(brandKey, data);
 
+    let idFile = null, idType = "";
+    if (id.upload) {
+      idType = id.upload.type;
+      try {
+        const built = await buildIdPdf(id.upload, { companyName: data.companyName, brandLabel: brand.label, dateText: date.text });
+        idFile = { name: files[0].name.replace(/^[A-Za-z_]+?_Application_/, "Photo_ID_"), content: built.pdf };
+      } catch (err) {
+        // Anything unexpected refuses the file, never lets it through.
+        const r = err instanceof IdRejected ? err
+          : new IdRejected("idFront", "Sorry, we couldn't process this file. Please upload a photo (JPG or PNG) of your ID instead.", `internal_${err?.name || "error"}`);
+        console.warn(`[trade-application] ${brandKey} ID upload refused: ${r.code}`);
+        return reply({ ok: false, errors: { [r.field]: r.message } }, 422, origin);
+      } finally {
+        id.upload = null;
+      }
+    }
+    const idRow = (forTeam) => (idFile ? [["Photo ID", forTeam
+      ? `${idType}. Attached as ${idFile.name}. Re-created from the applicant's upload as plain pictures; the original file was not kept.`
+      : "Received. For your privacy it is not attached to this copy."]] : []);
+
     const messageId = await send({
-      brand, to: brand.teamEmail, replyTo: data.email, files, tag: "trade_application",
+      brand, to: brand.teamEmail, replyTo: data.email, files: idFile ? [...files, idFile] : files, tag: "trade_application",
       subject: `New trade account application: ${data.companyName}`,
       html: emailHtml({
         accent: brand.accent,
         heading: `New trade account application`,
-        intro: `<strong>${esc(data.companyName)}</strong> applied online on ${esc(date.text)}. The signed application form and Direct Debit Authority are attached.`,
-        rows,
+        intro: `<strong>${esc(data.companyName)}</strong> applied online on ${esc(date.text)}. The signed application form and Direct Debit Authority are attached${idFile ? ", with their photo ID as a separate PDF" : ""}.`,
+        rows: [...rows, ...idRow(true)],
         footer: `Sent from the online form on ${esc(origin.replace("https://", ""))}. Reply to this email to contact the applicant.`,
       }),
     });
@@ -153,7 +191,7 @@ export const action = async ({ request }) => {
           accent: brand.accent,
           heading: `Thanks, we've received your application`,
           intro: `Thank you for applying for a trade account with ${esc(brand.label)}. A copy of your signed forms is attached for your records. Our team will be in touch shortly.`,
-          rows,
+          rows: [...rows, ...idRow(false)],
           footer: `Questions? Reply to this email or call ${esc(brand.phone)}.`,
         }),
       });
