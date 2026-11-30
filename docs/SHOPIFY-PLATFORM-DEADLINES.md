@@ -11,7 +11,7 @@ Last reviewed 16 Nov 2026 against the Shopify developer changelog (entries from
 | Admin API version, raw fetches and scripts | 2026-04 and 2026-07 | 16 Apr 2027 / 16 Jul 2027 |
 | Webhooks (`shopify.app.toml`) | 2026-04 | 16 Apr 2027 |
 | Pricing Functions (`extensions/*/shopify.extension.toml`) | 2026-04 | 16 Apr 2027 |
-| `checkout-price-display` extension | api_version **2026-01**, code still on the 2025.7 React library | **16 Jan 2027** |
+| `checkout-price-display` extension | api_version 2026-01, rewritten in Preact on 30 Nov 2026 (release pending) | 16 Jan 2027 |
 | Expiring offline access tokens | on | done (deadline was 1 Jan 2027) |
 | IP allowlist | **not checked**, see below | 20 Nov 2026 / 1 Jan 2027 / 1 Apr 2027 |
 | `b2b-custom-prices` uses the deprecated Product Discount API | works | no removal date published |
@@ -52,12 +52,21 @@ Deprecated but still working fields in use (no date yet): `Customer.email`,
 ## Checkout price display extension
 
 `shopify app deploy` refuses any app version in which an extension declares a
-retired API version, and one app version carries every extension. That blocked
-the pricing release on 16 Nov 2026 until this extension went from 2025-10 to
-2026-01 (config only, as on 9 Oct for 2025-07). It will block every deploy again
-after **16 Jan 2027**. From 2027-01 its metafield declarations also need
-`owner_type`. It needs a proper update to the current Checkout UI library before
-then, checked in a real checkout.
+retired API version, and one app version carries every extension. On 9 Oct and
+16 Nov 2026 only the toml was bumped (2025-07 to 2025-10 to 2026-01) so deploys
+would go through, but the code stayed on the 2025.7 React library. Shopify
+stopped supporting React after 2025-07, so from then on the extension often
+failed to load, and Shopify flagged it in the admin ("Checkout extension isn't
+working", 25 Nov 2026). Prices were never affected, only the savings lines.
+
+**30 Nov 2026:** rewritten for 2026-01 with Preact and Polaris web components
+(`s-stack`, `s-text type="redundant"` for the struck-through retail price).
+The savings logic lives in `src/savings.js`, shared by both targets. The
+per-line target now matches the `standard_retail_price` metafield to that
+line's own variant; the old code took the first one it found. Bundle went from
+120 KB to 23 KB.
+
+Next deadline: from 2027-01 the metafield declarations also need `owner_type`.
 
 ## IP allowlist
 

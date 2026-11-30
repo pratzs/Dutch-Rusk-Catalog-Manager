@@ -1,83 +1,33 @@
-import {
-  reactExtension,
-  useCartLines,
-  useAppMetafields,
-  Text,
-  InlineStack,
-  BlockStack,
-  Divider,
-} from '@shopify/ui-extensions-react/checkout';
+import '@shopify/ui-extensions/preact';
+import {render} from 'preact';
+import {formatMoney, lineSavings} from './savings.js';
 
-export default reactExtension(
-  'purchase.checkout.reductions.render-after',
-  () => <TotalSavings />,
-);
-
-function formatMoney(amount, currencyCode) {
-  return new Intl.NumberFormat('en-NZ', {
-    style: 'currency',
-    currency: currencyCode,
-    currencyDisplay: 'narrowSymbol',
-  }).format(amount);
+// purchase.checkout.reductions.render-after: one "Total savings" row.
+export default function extension() {
+  render(<TotalSavings />, document.body);
 }
 
 function TotalSavings() {
-  const lines = useCartLines();
-  // Returns all metafield entries for all lines' merchandise
-  const appMetafields = useAppMetafields();
-
-  let totalSavings = 0;
+  const metafields = shopify.appMetafields.value;
+  let total = 0;
   let currency = 'NZD';
 
-  for (const line of lines ?? []) {
-    if (!line?.cost) continue;
-    const rawPerQty = parseFloat(line.cost.amountPerQuantity?.amount ?? '0');
-    const rawTotal = parseFloat(line.cost.totalAmount?.amount ?? '0');
-    const qty = line.quantity ?? 1;
-    // Net 30 orders may return amountPerQuantity=0; use totalAmount/qty instead
-    const current = rawPerQty > 0 ? rawPerQty : (qty > 0 ? rawTotal / qty : 0);
-    currency = line.cost.amountPerQuantity?.currencyCode ?? line.cost.totalAmount?.currencyCode ?? 'NZD';
-    const variantId = line.merchandise?.id;
-
-    // Source 1: metafield standard_retail_price for this variant
-    const retailMeta = appMetafields?.find(
-      (m) =>
-        m.target?.id === variantId &&
-        m.metafield?.namespace === 'custom' &&
-        m.metafield?.key === 'standard_retail_price'
-    );
-    const metafieldPrice = retailMeta ? parseFloat(retailMeta.metafield.value) : null;
-
-    // Source 2: compareAtAmountPerQuantity
-    const compareAtMoney = line.cost.compareAtAmountPerQuantity;
-    const compareAt = compareAtMoney ? parseFloat(compareAtMoney.amount) : null;
-
-    // Source 3: discountAllocations
-    const allocations = line.discountAllocations ?? [];
-    const discount = allocations.reduce(
-      (sum, d) => sum + parseFloat(d.discountedAmount?.amount ?? '0'), 0,
-    );
-
-    if (metafieldPrice && metafieldPrice > current) {
-      totalSavings += (metafieldPrice - current) * qty;
-    } else if (compareAt && compareAt > current) {
-      totalSavings += (compareAt - current) * qty;
-    } else if (discount > 0) {
-      totalSavings += discount;
-    }
+  for (const line of shopify.lines.value ?? []) {
+    const result = lineSavings(line, metafields);
+    if (!result) continue;
+    total += result.totalSavings;
+    currency = result.currency;
   }
 
-  if (totalSavings <= 0) return null;
+  if (total <= 0.01) return null;
 
   return (
-    <BlockStack spacing="tight">
-      <Divider />
-      <InlineStack blockAlignment="center" spacing="base">
-        <Text size="small" emphasis="bold">Total savings</Text>
-        <Text size="small" appearance="success" emphasis="bold">
-          -{formatMoney(totalSavings, currency)}
-        </Text>
-      </InlineStack>
-    </BlockStack>
+    <s-stack direction="block" gap="small-200">
+      <s-divider></s-divider>
+      <s-stack direction="inline" gap="base" alignItems="center" justifyContent="space-between">
+        <s-text type="strong">Total savings</s-text>
+        <s-text type="strong" tone="success">-{formatMoney(total, currency)}</s-text>
+      </s-stack>
+    </s-stack>
   );
 }
