@@ -25,7 +25,7 @@
 // webhook exists, so marking paid sets nothing else off in this app.
 // Started 19 Nov 2026; see docs/OSTENDO-PAID-SYNC.md.
 
-import https from "https";
+import https from "node:https";
 
 const VERSION = process.env.SHOPIFY_ADMIN_API_VERSION || "2026-04";
 const TAG = "[ostendo-paid]";
