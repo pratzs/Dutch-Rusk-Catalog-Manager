@@ -13,8 +13,8 @@ page above (a redirect in `layout/theme.liquid`).
 
 ## What the customer does
 
-Four steps: business details, contacts and references, terms (Worthy Products)
-or guarantee (Dutch Rusk), then the direct debit authority. They sign on screen
+Five steps: business details, contacts and references, terms (Worthy Products)
+or guarantee (Dutch Rusk), the direct debit authority, then photo ID. They sign on screen
 with a finger or mouse. The two PDF downloads stay under the form for anyone who
 prefers paper.
 
@@ -26,6 +26,42 @@ the same as the paper forms. The customer gets a copy. Replying to the team
 email goes to the customer.
 
 Nothing is stored. Bank details exist only in the emailed PDF.
+
+## Photo ID (step 5, built 30 Nov 2026, not live until approved)
+
+The applicant chooses NZ driver licence, passport or other national identity card
+and uploads the front (passport: photo page) and, optionally, the back.
+JPG, PNG or PDF, up to 8 MB a file. Photos are shrunk in the browser first, so a
+typical phone photo sends at well under 1 MB.
+
+On the server (`app/lib/trade-id.server.js`) nothing the applicant uploaded is passed on:
+
+1. The file type is decided by its first bytes, never its name or the browser's claim.
+   Anything that is not JPEG, PNG or PDF is refused (programs, SVG, HTML, ZIP, GIF, HEIC...).
+2. Photos are decoded and re-encoded as a fresh JPEG: no EXIF, GPS, comments or
+   anything hidden after the picture. Only the JPEG and PNG decoders may run.
+   Images over 40 megapixels (decompression bombs) are refused before decoding.
+3. PDFs with JavaScript, launch or open actions, attachments, forms, XFA or
+   encryption are refused. Plain PDFs of one or two pages are drawn to pictures
+   with pdf.js (which never runs a PDF's scripts) and the original is dropped.
+4. The pictures go into a brand-new PDF, one per page with a caption, attached to
+   the **team email only** as `Photo_ID_<company>.pdf`.
+
+Not stored, not logged (only a short refusal reason such as `pdf_token_javascript`),
+not in the applicant's copy, never sent to the dashboard tracker. Like the bank
+details, the email itself passes through Brevo and sits in the team inbox.
+
+Switch: `idRequired` per brand in `BRANDS`. A page loaded before the release
+(sends no `idDocument` at all) is still accepted, so nobody is caught mid-form.
+
+Tests: `npm run test:trade-id` (good files flattened; hostile PDF, renamed program,
+image bomb, password PDF, polyglot JPEG and over-size files refused).
+The theme step is added by `scripts/trade-form-add-id-step.py` (run on both sections).
+
+No virus scanner: every byte staff receive is newly drawn pixels, so a scan of the
+original would add little. ClamAV needs about 1 GB of memory for its signatures and
+the Render Starter instance has 512 MB; a scanning API would be a paid service and
+would send the ID to another company.
 
 ## Rules
 
@@ -44,6 +80,7 @@ Nothing is stored. Bank details exist only in the emailed PDF.
 | --- | --- |
 | Endpoint `POST /api/trade-application` | `app/routes/api.trade-application.jsx` (this repo, runs on Render) |
 | Validation, PDF filling, brand settings | `app/lib/trade-forms.server.js` |
+| Photo ID checks and redrawing | `app/lib/trade-id.server.js` (tests `app/lib/trade-id.test.mjs`) |
 | The blank PDFs that get filled | `app/assets/trade-forms/` (`wp-*.pdf`, `dr-*.pdf`) |
 | Worthy Products form | theme `sections/trade-application.liquid`, template `page.trade-application.json` (store vjtrading) |
 | Dutch Rusk form | theme repo `Worthy-Technology/WorthyProductsSouthWebsite`: `sections/dr-trade-application.liquid`, `sections/wholesale-account-help.liquid`, `templates/page.wholesale-account.json` |
