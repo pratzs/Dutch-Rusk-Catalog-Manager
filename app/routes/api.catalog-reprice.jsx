@@ -176,15 +176,40 @@ export async function action({ request }) {
       }
     }
 
+    // Derived price lists (FreshChoice Headoffice = General + FreshChoice's own
+    // prices). Every hour, after General has been repriced and any ended deal put
+    // back, so a General change reaches the copy within the hour. Reads both
+    // lists and writes only differences, so a quiet hour costs reads only.
+    let derived = null;
+    if (maintenance) {
+      try {
+        const { syncDerivedPriceLists } = await import("../lib/derived-price-lists.server.js");
+        derived = await syncDerivedPriceLists(gql, { log: console.log });
+        if (derived.results.some((r) => (r.error || r.aborted) && r.newProblem)) {
+          const { sendPricingAlert } = await import("../lib/brevo.server");
+          await sendPricingAlert({
+            subject: "Dutch Rusk: derived price list not updated",
+            lines: [
+              ...derived.results.filter((r) => (r.error || r.aborted) && r.newProblem).map((r) => `${r.label}: ${r.error || r.aborted}`),
+              "Nothing was written to that list. Customers keep the prices it already had. Look at the [derived-price-lists] lines in the Render logs.",
+            ],
+          });
+        }
+      } catch (e) {
+        console.error("[catalog-reprice] derived price lists:", e.message);
+        derived = { error: e.message };
+      }
+    }
+
     const stale = maintenance ? [] : await staleRetailMetafields(gql, variantIds);
-    const changed = summary.updated > 0 || summary.cleared > 0 || summary.variantCompareAtFixed > 0 || stale.length > 0 || (reverted && (reverted.restored || reverted.deleted || reverted.breaksRemoved)) || bogo?.changed;
+    const changed = summary.updated > 0 || summary.cleared > 0 || summary.variantCompareAtFixed > 0 || stale.length > 0 || (reverted && (reverted.restored || reverted.deleted || reverted.breaksRemoved)) || bogo?.changed || derived?.changed;
     if (changed) {
       // Don't make the caller wait for the sync; it can take minutes.
       const ids = maintenance ? null : [...new Set([...variantIds, ...(summary.touchedVariantIds ?? [])])];
       triggerSync(ids).then((r) => console.log("[catalog-reprice] sync:", JSON.stringify(r).slice(0, 200)));
     }
-    console.log(`[catalog-reprice] ${maintenance ? (fullSweep ? "sweep" : "maintenance (no sweep)") : "webhook"}: checked ${summary.checked}, updated ${summary.updated}, held ${summary.held.length}, compare-at cleared ${summary.cleared}, restored ${summary.restored}, product compare-at fixed ${summary.variantCompareAtFixed}, held report ${JSON.stringify(heldReport)}, breaks ${JSON.stringify(breaksCheck)}`);
-    return Response.json({ success: true, checked: summary.checked, updated: summary.updated, held: summary.held.length, cleared: summary.cleared, restored: summary.restored, swept: !maintenance || fullSweep, heldReport, variantCompareAtFixed: summary.variantCompareAtFixed, reverted, bogo, ordered, redirects, syncTriggered: !!changed });
+    console.log(`[catalog-reprice] ${maintenance ? (fullSweep ? "sweep" : "maintenance (no sweep)") : "webhook"}: checked ${summary.checked}, updated ${summary.updated}, held ${summary.held.length}, compare-at cleared ${summary.cleared}, restored ${summary.restored}, product compare-at fixed ${summary.variantCompareAtFixed}, held report ${JSON.stringify(heldReport)}, breaks ${JSON.stringify(breaksCheck)}, derived ${JSON.stringify(derived?.results?.map((r) => ({ l: r.label, up: r.upserts, del: r.deletes, adopted: r.adopted, err: r.error || r.aborted })) ?? derived)}`);
+    return Response.json({ success: true, checked: summary.checked, updated: summary.updated, held: summary.held.length, cleared: summary.cleared, restored: summary.restored, swept: !maintenance || fullSweep, heldReport, variantCompareAtFixed: summary.variantCompareAtFixed, reverted, bogo, ordered, redirects, derived, syncTriggered: !!changed });
   } catch (err) {
     console.error("[catalog-reprice] failed:", err);
     return Response.json({ error: err.message }, { status: 500 });

@@ -331,3 +331,45 @@ model HeldPriceRow {
   @@unique([priceListId, variantGid])
   @@index([shop])
 }
+
+// A price list that is "another list plus its own prices". FreshChoice
+// Headoffice = General Catalog + the prices agreed with FreshChoice. The hourly
+// maintenance run copies every base price into the target list, except variants
+// that have a PriceListOverride, which keep their own price. See
+// app/lib/derived-price-lists.server.js and docs/CATALOG-PRICING.md.
+model DerivedPriceList {
+  id                String    @id @default(cuid())
+  shop              String
+  targetPriceListId String    @unique // Shopify PriceList GID that is written to
+  basePriceListId   String    // Shopify PriceList GID that is copied from (read only)
+  label             String    @default("")
+  enabled           Boolean   @default(true)
+  // Base prices as last copied, JSON { variantGid: price }. A target price that
+  // matches neither this nor an override was changed by a person in the admin,
+  // and is adopted as a new override instead of being overwritten.
+  baseSnapshot      String    @default("{}")
+  seededAt          DateTime?
+  lastRunAt         DateTime?
+  lastResult        String    @default("")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+// One price agreed for a derived list's customers that differs from the base
+// list, e.g. a FreshChoice price. The Shopify price list row is the master
+// copy; this table records which rows are overrides (so they are never
+// overwritten) and when each was adopted.
+model PriceListOverride {
+  id                String   @id @default(cuid())
+  shop              String
+  targetPriceListId String
+  variantGid        String
+  price             Float
+  label             String   @default("")
+  source            String   @default("seed") // seed | admin-edit
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([targetPriceListId, variantGid])
+  @@index([shop])
+}
