@@ -36,3 +36,41 @@ test("sold-out products sink to the bottom of the Deals page, in their usual ord
   // off by default, so every other collection is arranged exactly as before
   assert.deepEqual(desiredOrder(list).map((x) => x.id), ["a", "b", "c", "d"]);
 });
+
+// ---- derived price lists inherit their base list's deals (1 Dec 2026) ----
+import { withDerivedScopes } from "./bogo-schedule.server.js";
+
+const GEN = "gid://shopify/PriceList/34326708537";
+const FC = "gid://shopify/PriceList/34657370425";
+const TEEG = "gid://shopify/PriceList/1";
+
+test("a deal on General also covers FreshChoice", () => {
+  const out = withDerivedScopes([{ id: "d", catalogIds: [GEN] }], { [GEN]: [FC] });
+  assert.deepEqual(out[0].catalogIds, [GEN, FC]);
+});
+
+test("a deal on another catalog is left alone", () => {
+  const b = { id: "t", catalogIds: [TEEG] };
+  assert.equal(withDerivedScopes([b], { [GEN]: [FC] })[0], b);
+});
+
+test("an unrestricted deal stays unrestricted", () => {
+  const b = { id: "all" };
+  assert.equal(withDerivedScopes([b], { [GEN]: [FC] })[0], b);
+});
+
+test("FreshChoice already ticked is not added twice", () => {
+  const out = withDerivedScopes([{ id: "d", catalogIds: [GEN, FC] }], { [GEN]: [FC] });
+  assert.deepEqual(out[0].catalogIds, [GEN, FC]);
+});
+
+test("the input bundles are not mutated", () => {
+  const b = { id: "d", catalogIds: [GEN] };
+  withDerivedScopes([b], { [GEN]: [FC] });
+  assert.deepEqual(b.catalogIds, [GEN]);
+});
+
+test("no derived lists means no change", () => {
+  const list = [{ id: "d", catalogIds: [GEN] }];
+  assert.equal(withDerivedScopes(list, {}), list);
+});

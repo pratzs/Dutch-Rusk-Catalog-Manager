@@ -122,10 +122,51 @@ export async function readState(gql) {
   return { shopId: data?.shop?.id, master, active, masterExists };
 }
 
+// ---- derived price lists inherit their base list's deals ----
+//
+// FreshChoice Headoffice is General + FreshChoice's own prices (see
+// app/lib/derived-price-lists.server.js), and the rule is that FreshChoice gets
+// everything General gets apart from those prices. So a deal restricted to
+// General also applies to FreshChoice. The admin page keeps exactly what was
+// ticked (the master list); only the ACTIVE copy that the storefront, the deal
+// access list and the checkout Function read is widened here, so every reader
+// agrees without each one knowing about derived lists.
+
+/** Pure. bundles with catalogIds widened by derived lists: { baseGid: [targetGid] }. */
+export function withDerivedScopes(bundles, derivedByBase) {
+  if (!derivedByBase || !Object.keys(derivedByBase).length) return bundles;
+  return bundles.map((b) => {
+    if (!Array.isArray(b?.catalogIds) || !b.catalogIds.length) return b; // unrestricted already
+    const ids = [...b.catalogIds];
+    for (const id of b.catalogIds) for (const t of derivedByBase[id] ?? []) if (!ids.includes(t)) ids.push(t);
+    return ids.length === b.catalogIds.length ? b : { ...b, catalogIds: ids };
+  });
+}
+
+/** { baseGid: [targetGid] } for every enabled derived list. Throws if the database cannot be read. */
+export async function loadDerivedScopes() {
+  const { default: prisma } = await import("../db.server.js");
+  const rows = await prisma.derivedPriceList.findMany({ where: { enabled: true } });
+  const out = {};
+  for (const r of rows) (out[r.basePriceListId] ??= []).push(r.targetPriceListId);
+  return out;
+}
+
+async function derivedOrNull(log = console.log) {
+  try {
+    return await loadDerivedScopes();
+  } catch (e) {
+    log(`[bogo-schedule] could not read derived price lists: ${e.message}`);
+    return null;
+  }
+}
+
 /** Write the master and the month's active subset to every place that reads them. */
-export async function writeBundles(gql, shopId, master, { now = new Date() } = {}) {
+export async function writeBundles(gql, shopId, master, { now = new Date(), derived } = {}) {
   const ym = nzMonth(now);
-  const active = master.filter((b) => isActiveIn(b, ym));
+  // A failed read widens nothing; the hourly reconcile puts it right.
+  const scopes = derived === undefined ? (await derivedOrNull()) ?? {} : derived;
+  const active = withDerivedScopes(master.filter((b) => isActiveIn(b, ym)), scopes);
   const metafields = [
     { ownerId: shopId, namespace: NS, key: MASTER_KEY, type: "json", value: JSON.stringify(master) },
     { ownerId: shopId, namespace: NS, key: ACTIVE_KEY, type: "json", value: JSON.stringify(active) },
@@ -158,7 +199,13 @@ export async function writeBundles(gql, shopId, master, { now = new Date() } = {
 export async function reconcileBogo(gql, { now = new Date(), log = console.log } = {}) {
   const state = await readState(gql);
   const ym = nzMonth(now);
-  const desired = state.master.filter((b) => isActiveIn(b, ym));
+  const derived = await derivedOrNull(log);
+  if (derived === null) {
+    // Without the derived lists the desired set would drop FreshChoice from
+    // every deal and the next good hour would add it back. Change nothing.
+    return { changed: false, month: ym, skipped: "derived price lists unreadable" };
+  }
+  const desired = withDerivedScopes(state.master.filter((b) => isActiveIn(b, ym)), derived);
 
   let fnCurrent = null;
   const discountId = await findPricingDiscountId(gql);
@@ -172,7 +219,7 @@ export async function reconcileBogo(gql, { now = new Date(), log = console.log }
     fnCurrent === JSON.stringify(desired.map(forFunction));
   if (same) return { changed: false, month: ym, active: desired.map((b) => b.id), inactive: state.master.filter((b) => !isActiveIn(b, ym)).map((b) => b.id) };
 
-  const r = await writeBundles(gql, state.shopId, state.master, { now });
+  const r = await writeBundles(gql, state.shopId, state.master, { now, derived });
   log(`[bogo-schedule] ${ym}: active ${r.active.join(", ") || "none"} | off ${r.inactive.join(", ") || "none"}`);
   return { changed: true, ...r };
 }
