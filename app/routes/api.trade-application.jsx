@@ -168,6 +168,7 @@ export const action = async ({ request }) => {
       reg: digits(data.companyRegNumber || data.registrationNo), gst: digits(data.gstNumber),
       emails: [...new Set([data.email, data.contactEmail, data.accountsEmail].filter(Boolean).map((e) => e.toLowerCase().trim()))],
       phones: [...new Set([data.contactMobile, data.contactLandline, data.mobile, data.phone].map(digits).filter((p) => p.length >= 7))],
+      address: (data.businessAddress || data.deliveryAddress || "").slice(0, 200),
       ip: ip === "unknown" ? "" : createHash("sha256").update(`${process.env.REPORTS_API_KEY || ""}|${ip}`).digest("hex").slice(0, 16),
     });
 

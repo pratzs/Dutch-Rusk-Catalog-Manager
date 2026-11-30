@@ -32,6 +32,22 @@ async function events(key, tag, since, until) {
   return out;
 }
 
+// The address on an application, read back from the team's email for ones sent before the form told the dashboard
+// itself (30 Nov 2026). Only for the ids asked for, at most 40 a call, so Brevo is not read for every application each time.
+const strip = (h) => String(h || "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+async function addressOf(key, messageId) {
+  const list = await fetch(`https://api.brevo.com/v3/smtp/emails?messageId=${encodeURIComponent(messageId)}`, { headers: { "api-key": key, accept: "application/json" }, signal: AbortSignal.timeout(15000) }).then((r) => r.json()).catch(() => ({}));
+  const uuid = list?.transactionalEmails?.[0]?.uuid;
+  if (!uuid) return "";
+  const one = await fetch(`https://api.brevo.com/v3/smtp/emails/${uuid}`, { headers: { "api-key": key, accept: "application/json" }, signal: AbortSignal.timeout(15000) }).then((r) => r.json()).catch(() => ({}));
+  const body = String(one?.body || "");
+  for (const label of ["Business address", "Delivery address"]) {
+    const m = body.match(new RegExp(`${label}</td>\\s*<td[^>]*>([\\s\\S]*?)</td>`, "i"));
+    if (m && strip(m[1])) return strip(m[1]).slice(0, 200);
+  }
+  return "";
+}
+
 export async function loader() { return json({ error: "use POST" }, 405); }
 
 export async function action({ request }) {
@@ -43,6 +59,11 @@ export async function action({ request }) {
   try { b = (await request.json()) || {}; } catch { /* default */ }
   const since = /^\d{4}-\d{2}-\d{2}$/.test(b.since || "") ? b.since : "2026-11-10";
   const until = new Date().toISOString().slice(0, 10);   // Brevo refuses an end date after its own (UTC) today
+  if (Array.isArray(b.addressFor)) {
+    const out = {};
+    for (const id of b.addressFor.slice(0, 40).map(String)) { try { out[id] = await addressOf(key, id); } catch { out[id] = ""; } }
+    return json({ addresses: out });
+  }
   try {
     const team = (await events(key, "trade_application", since, until)).filter((e) => TEAM.includes(String(e.email || "").toLowerCase())
       && !/TEST ONLY|^demo$/i.test(String(e.subject || "").replace(PREFIX, "").trim()));
