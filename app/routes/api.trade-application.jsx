@@ -14,7 +14,20 @@
 // The storefront posts with content-type text/plain so the browser sends no
 // CORS preflight; OPTIONS is answered anyway for clients that do.
 
+import { createHash } from "node:crypto";
 import { BRANDS, validateApplication, buildApplicationPdfs, summaryRows } from "../lib/trade-forms.server.js";
+
+// The Worthy dashboard's trade sign-up tracker (Command Center) is told about each application as it is sent: names,
+// registration and GST numbers, emails and phones to match it to the account staff create, and a one-way fingerprint
+// of the sender's IP address to spot repeat submissions. Never bank details, never the IP address itself.
+const TRACKER_URL = "https://worthy-digital-dashboard.vercel.app/api/public/trade-ingest";
+async function tellTracker(rec) {
+  const key = process.env.REPORTS_API_KEY;
+  if (!key) return;
+  try {
+    await fetch(TRACKER_URL, { method: "POST", headers: { "Content-Type": "application/json", "x-reports-key": key }, body: JSON.stringify(rec), signal: AbortSignal.timeout(8000) });
+  } catch (err) { console.error("[trade-application] tracker not told:", err?.message ?? err); }
+}
 
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
 const MAX_BODY = 1_800_000; // four signature images plus the answers
@@ -83,6 +96,7 @@ async function send({ brand, to, replyTo, subject, html, files, tag }) {
     }),
   });
   if (!resp.ok) throw new Error(`Brevo ${resp.status}: ${(await resp.text().catch(() => "")).slice(0, 300)}`);
+  return (await resp.json().catch(() => ({})))?.messageId || null;
 }
 
 export const loader = async ({ request }) => {
@@ -117,7 +131,7 @@ export const action = async ({ request }) => {
     const { files, date } = await buildApplicationPdfs(brandKey, data);
     const rows = summaryRows(brandKey, data);
 
-    await send({
+    const messageId = await send({
       brand, to: brand.teamEmail, replyTo: data.email, files, tag: "trade_application",
       subject: `New trade account application: ${data.companyName}`,
       html: emailHtml({
@@ -146,6 +160,16 @@ export const action = async ({ request }) => {
     } catch (err) {
       console.error("[trade-application] applicant copy failed:", err?.message ?? err);
     }
+
+    const digits = (v) => String(v || "").replace(/\D/g, "");
+    await tellTracker({
+      id: messageId, brand: brandKey === "dutch-rusk" ? "dutchrusk" : "worthyproducts", appliedAt: new Date().toISOString(),
+      company: data.companyName, trading: data.tradingName || "", legal: data.legalName || "",
+      reg: digits(data.companyRegNumber || data.registrationNo), gst: digits(data.gstNumber),
+      emails: [...new Set([data.email, data.contactEmail, data.accountsEmail].filter(Boolean).map((e) => e.toLowerCase().trim()))],
+      phones: [...new Set([data.contactMobile, data.contactLandline, data.mobile, data.phone].map(digits).filter((p) => p.length >= 7))],
+      ip: ip === "unknown" ? "" : createHash("sha256").update(`${process.env.REPORTS_API_KEY || ""}|${ip}`).digest("hex").slice(0, 16),
+    });
 
     console.log(`[trade-application] ${brandKey} application sent for "${data.companyName}"`);
     return reply({ ok: true }, 200, origin);
